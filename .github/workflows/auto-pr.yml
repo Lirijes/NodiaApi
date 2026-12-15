@@ -1,8 +1,14 @@
-# Auto PR – skapar en draft-PR mot main när en feature-branch pushas.
+# Auto PR – skapar en PR mot main när en feature-branch pushas och slår på auto-merge.
+#
+# Flödet kräver inga manuella steg: PR:en squash-mergas automatiskt när alla
+# obligatoriska kontroller (CI) i rulesetet för main är gröna. Blir något rött
+# stannar PR:en tills en ny push gör kontrollerna gröna.
 #
 # PR:en skapas med GitHub-appens token (inte GITHUB_TOKEN). Annars skulle
-# GitHub inte starta CI och Sensitive change gate för den nya PR:en.
-# Auto-merge slås på först när PR:en markeras "Ready for review" (se auto-merge.yml).
+# GitHub inte starta CI för den nya PR:en, och mergen skulle inte trigga andra
+# workflows. Appen har ingen bypass i rulesetet och kan inte kringgå kontrollerna.
+#
+# Körs bara på push, alltså för brancher i detta repo – aldrig för forkar.
 name: Auto PR
 
 on:
@@ -16,8 +22,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  open-draft-pr:
-    name: Open draft PR
+  open-pr:
+    name: Open PR with auto-merge
     # Hoppa över när branchen raderas.
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
@@ -31,10 +37,11 @@ jobs:
           client-id: ${{ vars.PR_BOT_CLIENT_ID }}
           private-key: ${{ secrets.PR_BOT_PRIVATE_KEY }}
           # Token begränsas till det som behövs här, även om appen har mer.
-          permission-contents: read
+          # contents:write krävs för att GitHub ska kunna utföra mergen åt appen.
+          permission-contents: write
           permission-pull-requests: write
 
-      - name: Create draft PR if none is open
+      - name: Create PR if none is open and enable auto-merge
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -43,35 +50,39 @@ jobs:
         run: |
           set -euo pipefail
 
-          open_prs=$(gh pr list --repo "$REPO" --head "$BRANCH" --base main --state open \
-            --json number --jq 'length')
-          if [[ "$open_prs" != "0" ]]; then
-            echo "Det finns redan en öppen PR för $BRANCH – inget att göra."
-            exit 0
-          fi
+          pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --base main --state open \
+            --json number --jq '.[0].number // empty')
 
-          # Skapa ingen tom PR (t.ex. ny branch utan ändringar eller efter en synk från main).
-          changed=$(gh api "repos/$REPO/compare/main...$BRANCH" --jq '.files | length')
-          if [[ "$changed" == "0" ]]; then
-            echo "$BRANCH har inga filändringar mot main – ingen PR skapas."
-            exit 0
-          fi
+          if [[ -z "$pr" ]]; then
+            # Skapa ingen tom PR (t.ex. ny branch utan ändringar eller efter en synk från main).
+            changed=$(gh api "repos/$REPO/compare/main...$BRANCH" --jq '.files | length')
+            if [[ "$changed" == "0" ]]; then
+              echo "$BRANCH har inga filändringar mot main – ingen PR skapas."
+              exit 0
+            fi
 
-          title=$(head -n1 <<<"${COMMIT_MESSAGE:-}" | cut -c1-120)
-          [[ -z "$title" ]] && title="$BRANCH"
+            title=$(head -n1 <<<"${COMMIT_MESSAGE:-}" | cut -c1-120)
+            [[ -z "$title" ]] && title="$BRANCH"
 
-          body=$(cat <<'EOF'
+            body=$(cat <<'EOF'
           Skapad automatiskt vid push till en feature-branch.
 
-          **Flöde**
-          1. CI och *Sensitive change gate* körs vid varje push.
-          2. Markera PR:en som **Ready for review** när den är klar – då aktiveras auto-merge (squash).
-          3. Rör PR:en känsliga filer krävs etiketten `approved-sensitive` från admin/maintainer.
-             Etiketten blir ogiltig vid varje ny push.
-
-          Se `CI.md` för detaljer.
+          Auto-merge (squash) är påslaget: PR:en mergas automatiskt när CI är grön.
+          Ny push kör CI igen. Se `CI.md` för detaljer.
           EOF
-          )
+            )
 
-          gh pr create --repo "$REPO" --base main --head "$BRANCH" --draft \
-            --title "$title" --body "$body"
+            url=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
+              --title "$title" --body "$body")
+            pr="${url##*/}"
+            echo "Skapade PR #$pr."
+          fi
+
+          # Idempotent: slår på auto-merge även för PR:er som redan fanns.
+          # Ändrar PR:en .github/workflows/** vägrar GitHub appen att merga
+          # (appen saknar avsiktligt behörigheten Workflows) – merga då manuellt.
+          if gh pr merge "$pr" --repo "$REPO" --auto --squash; then
+            echo "Auto-merge (squash) aktiverat för PR #$pr."
+          else
+            echo "::warning::Kunde inte slå på auto-merge för PR #$pr. Rör PR:en workflows måste den mergas manuellt."
+          fi
