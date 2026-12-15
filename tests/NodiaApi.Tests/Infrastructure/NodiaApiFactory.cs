@@ -7,10 +7,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Npgsql;
 using NodiaApi.Data;
+using NodiaApi.Storage;
 using Testcontainers.PostgreSql;
 
 namespace NodiaApi.Tests.Infrastructure;
@@ -79,6 +81,7 @@ public sealed class NodiaApiFactory : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("ConnectionStrings:Supabase", ConnectionString);
 
         builder.ConfigureTestServices(services =>
+        {
             // Körs EFTER produktionens JwtBearer-konfiguration. Ersätter bara
             // nyckelkällan (Supabase JWKS -> testnyckel); valideringsreglerna är orörda.
             services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -87,8 +90,17 @@ public sealed class NodiaApiFactory : WebApplicationFactory<Program>, IAsyncLife
                     {
                         Issuer = TestTokens.Issuer,
                         SigningKeys = { TestTokens.SigningKey },
-                    })));
+                    }));
+
+            // Supabase Storage -> lagring i minnet. Testerna når aldrig en riktig bucket
+            // och behöver ingen secret key.
+            services.RemoveAll<IDocumentStorage>();
+            services.AddSingleton<IDocumentStorage>(Storage);
+        });
     }
+
+    /// <summary>Delad lagring i minnet för hela testkollektionen.</summary>
+    public InMemoryDocumentStorage Storage { get; } = new();
 
     /// <summary>Skapar en användare i (stubbade) auth.users, som Supabase Auth gör vid signup.</summary>
     public async Task<Guid> CreateAuthUserAsync()
