@@ -13,7 +13,10 @@ namespace NodiaApi.Tests;
 [Collection(ApiCollection.Name)]
 public class DatabaseSecurityTests(NodiaApiFactory factory)
 {
-    private static readonly string[] Tables = ["companies", "company_memberships", "__EFMigrationsHistory"];
+    private static readonly string[] Tables =
+    [
+        "companies", "company_memberships", "knowledge_bases", "knowledge_documents", "__EFMigrationsHistory",
+    ];
 
     [Fact]
     public async Task Rls_is_enabled_without_policies_on_all_tables()

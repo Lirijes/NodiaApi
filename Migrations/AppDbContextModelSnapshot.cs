@@ -89,6 +89,129 @@ namespace NodiaApi.Migrations
                         });
                 });
 
+            modelBuilder.Entity("NodiaApi.Models.KnowledgeBase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_knowledge_bases");
+
+                    b.HasAlternateKey("Id", "CompanyId")
+                        .HasName("ak_knowledge_bases_id_company_id");
+
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("ix_knowledge_bases_company_id");
+
+                    b.ToTable("knowledge_bases", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_knowledge_bases_description_not_blank", "description is null or btrim(description) <> ''");
+
+                            t.HasCheckConstraint("ck_knowledge_bases_name_not_blank", "btrim(name) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("NodiaApi.Models.KnowledgeDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("FileType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("file_type");
+
+                    b.Property<Guid>("KnowledgeBaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("knowledge_base_id");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("storage_path");
+
+                    b.Property<Guid?>("UploadedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("uploaded_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_knowledge_documents");
+
+                    b.HasIndex("StoragePath")
+                        .IsUnique()
+                        .HasDatabaseName("ux_knowledge_documents_storage_path");
+
+                    b.HasIndex("KnowledgeBaseId", "CompanyId")
+                        .HasDatabaseName("ix_knowledge_documents_knowledge_base_id_company_id");
+
+                    b.ToTable("knowledge_documents", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_knowledge_documents_file_name_not_blank", "btrim(file_name) <> ''");
+
+                            t.HasCheckConstraint("ck_knowledge_documents_file_type_content_type", "(file_type = 'pdf' and content_type = 'application/pdf')\nor (file_type = 'docx' and content_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')\nor (file_type = 'txt' and content_type = 'text/plain')");
+
+                            t.HasCheckConstraint("ck_knowledge_documents_size_positive", "size_bytes > 0");
+
+                            t.HasCheckConstraint("ck_knowledge_documents_storage_path", "storage_path = company_id::text || '/' || knowledge_base_id::text || '/' || id::text");
+                        });
+                });
+
             modelBuilder.Entity("NodiaApi.Models.CompanyMembership", b =>
                 {
                     b.HasOne("NodiaApi.Models.Company", "Company")
@@ -101,9 +224,39 @@ namespace NodiaApi.Migrations
                     b.Navigation("Company");
                 });
 
+            modelBuilder.Entity("NodiaApi.Models.KnowledgeBase", b =>
+                {
+                    b.HasOne("NodiaApi.Models.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_knowledge_bases_companies_company_id");
+
+                    b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("NodiaApi.Models.KnowledgeDocument", b =>
+                {
+                    b.HasOne("NodiaApi.Models.KnowledgeBase", "KnowledgeBase")
+                        .WithMany("Documents")
+                        .HasForeignKey("KnowledgeBaseId", "CompanyId")
+                        .HasPrincipalKey("Id", "CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_knowledge_documents_knowledge_bases");
+
+                    b.Navigation("KnowledgeBase");
+                });
+
             modelBuilder.Entity("NodiaApi.Models.Company", b =>
                 {
                     b.Navigation("Memberships");
+                });
+
+            modelBuilder.Entity("NodiaApi.Models.KnowledgeBase", b =>
+                {
+                    b.Navigation("Documents");
                 });
 #pragma warning restore 612, 618
         }

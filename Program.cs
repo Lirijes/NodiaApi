@@ -3,8 +3,10 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using NodiaApi.Data;
+using NodiaApi.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,6 +63,19 @@ builder.Services.AddAuthorization(options =>
     options.DefaultPolicy = authenticatedUser;
     options.FallbackPolicy = authenticatedUser;
 });
+
+// --- Dokumentlagring (Supabase Storage, privat bucket) ---
+// Supabase:SecretKey ligger BARA i user-secrets/miljövariabler. Valideringen körs först när
+// lagringen används, så API:t startar även utan nyckel (t.ex. lokalt innan den är inlagd).
+builder.Services.AddOptions<SupabaseStorageOptions>()
+    .Bind(builder.Configuration.GetSection(SupabaseStorageOptions.SectionName));
+builder.Services.AddSingleton<IValidateOptions<SupabaseStorageOptions>, SupabaseStorageOptionsValidator>();
+
+builder.Services.AddHttpClient<IDocumentStorage, SupabaseDocumentStorage>(SupabaseDocumentStorage.HttpClientName,
+        client => client.Timeout = TimeSpan.FromMinutes(2))
+    // Standardloggningen skriver ut request-URI:er (= interna lagringsvägar). Stäng av den helt
+    // för den här klienten; fel rapporteras i stället som DocumentStorageException.
+    .RemoveAllLoggers();
 
 // --- Controllers + Swagger ---
 builder.Services.AddControllers()
