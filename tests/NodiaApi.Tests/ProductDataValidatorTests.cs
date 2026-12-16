@@ -113,8 +113,7 @@ public class ProductDataValidatorTests
     {
         { Valid with { SupplierName = null }, ProductFields.SupplierName },
         { Valid with { ProductName = null }, ProductFields.ProductName },
-        { Valid with { ArticleNumber = null }, ProductFields.ArticleNumber },
-        { Valid with { ArticleNumber = "   " }, ProductFields.ArticleNumber },
+        { Valid with { SupplierName = "   " }, ProductFields.SupplierName },
     };
 
     [Theory]
@@ -138,9 +137,22 @@ public class ProductDataValidatorTests
         [
             new(ProductFields.SupplierName, ProductIssueCode.Required),
             new(ProductFields.ProductName, ProductIssueCode.Required),
-            new(ProductFields.ArticleNumber, ProductIssueCode.Required),
         ];
         Assert.Equal(expected, result.Issues);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Article_number_is_optional(string? articleNumber)
+    {
+        // AI:n hittade inget artikelnummer – det ska bli null och inte hindra godkännande.
+        var result = ProductDataValidator.Validate(Valid with { ArticleNumber = articleNumber }, SourceText);
+
+        Assert.Null(result.Product.ArticleNumber);
+        Assert.Empty(result.Issues);
+        Assert.True(result.CanBeApproved);
     }
 
     // ------------------------------------------------------------------ längd
@@ -188,17 +200,42 @@ public class ProductDataValidatorTests
     [InlineData("A")]
     [InlineData("ab.12_3/4")]
     [InlineData("FX 200 SE")]
+    [InlineData("ÅÄÖ-1")]                // svenska bokstäver
+    [InlineData("Größe-12")]             // tyska
+    [InlineData("Артикул 5")]            // kyrilliska
+    [InlineData("型番-700")]              // japanska
+    [InlineData("Café-1")]         // bokstav + kombinerande accent
+    [InlineData("FX–200")]               // tankstreck, vanligt i PDF-text
+    [InlineData("FX#200")]
+    [InlineData("12,5:3")]
+    [InlineData("A+B")]
+    [InlineData("FX-200 (SE)")]
     public void Valid_article_numbers_are_accepted(string articleNumber) =>
         Assert.Empty(ProductDataValidator.Validate(Valid with { ArticleNumber = articleNumber }).Issues);
 
     [Theory]
     [InlineData("-FX200")]      // måste börja med bokstav/siffra
-    [InlineData("FX200.")]      // måste sluta med bokstav/siffra
-    [InlineData("FX#200")]
-    [InlineData("FX–200")]      // tankstreck, inte bindestreck
-    [InlineData("ÅÄÖ-1")]       // artikelnummer är A–Z
+    [InlineData("FX200.")]      // måste sluta med bokstav, siffra eller ")"
+    [InlineData("(FX200)")]
     [InlineData("FX<200>")]
-    [InlineData("okänt")]
+    [InlineData("FX\"200")]
+    [InlineData("FX'200")]
+    [InlineData("FX;200")]
+    [InlineData("FX{200}")]
+    [InlineData("FX[200]")]
+    [InlineData("FX|200")]
+    [InlineData("FX@200")]
+    [InlineData("FX*200")]
+    [InlineData("FX%200")]
+    [InlineData("FX=200")]
+    [InlineData("FX\\200")]
+    [InlineData("FX`200")]
+    [InlineData("FX&200")]
+    [InlineData("FX200!")]
+    [InlineData("FX\U0001F527200")]    // emoji
+    [InlineData("FX\0200")]            // NUL
+    [InlineData("FX\u0007200")]        // klocka (BEL)
+    [InlineData("\u001B[31mFX200")]    // terminalfärgkod (ESC)
     public void Invalid_article_numbers_block_approval(string articleNumber)
     {
         var result = ProductDataValidator.Validate(Valid with { ArticleNumber = articleNumber });
@@ -214,12 +251,33 @@ public class ProductDataValidatorTests
     {
         var result = ProductDataValidator.Validate(Valid with
         {
-            ArticleNumber = new string('#', ProductDataLimits.MaxArticleNumberChars + 1),
+            ArticleNumber = new string('<', ProductDataLimits.MaxArticleNumberChars + 1),
         });
 
         Assert.Equal(
             new ProductFieldIssue(ProductFields.ArticleNumber, ProductIssueCode.TooLong),
             Assert.Single(result.Issues));
+    }
+
+    [Fact]
+    public void Line_breaks_and_tabs_in_article_number_count_as_spaces()
+    {
+        // PDF-text bryter ofta rader mitt i ett värde – det är inte ett otillåtet styrtecken.
+        var result = ProductDataValidator.Validate(Valid with { ArticleNumber = "FX-200\r\n\tSE" });
+
+        Assert.Equal("FX-200 SE", result.Product.ArticleNumber);
+        Assert.Empty(result.Issues);
+    }
+
+    [Fact]
+    public void Article_number_of_only_control_characters_is_rejected_not_dropped()
+    {
+        var result = ProductDataValidator.Validate(Valid with { ArticleNumber = "\0\u0007" });
+
+        Assert.Equal(
+            new ProductFieldIssue(ProductFields.ArticleNumber, ProductIssueCode.InvalidFormat),
+            Assert.Single(result.Issues));
+        Assert.False(result.CanBeApproved);
     }
 
     // ------------------------------------------------------------------ finns värdet i dokumentet?

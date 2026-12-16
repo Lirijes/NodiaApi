@@ -13,7 +13,7 @@ public enum ProductIssueCode
     /// <summary>Längre än gränsen i <see cref="ProductDataLimits"/>.</summary>
     TooLong,
 
-    /// <summary>Otillåtna tecken (gäller artikelnummer).</summary>
+    /// <summary>Otillåtna tecken, t.ex. styrtecken eller &lt; &gt; ; (gäller artikelnummer).</summary>
     InvalidFormat,
 
     /// <summary>
@@ -46,8 +46,12 @@ public sealed record ProductValidationResult(ProductData Product, IReadOnlyList<
 /// Regler (schema v1):
 ///   supplierName  obligatoriskt, högst 200 tecken
 ///   productName   obligatoriskt, högst 200 tecken
-///   articleNumber obligatoriskt, högst 64 tecken, bokstäver A–Z, siffror och . _ / - samt
-///                 enstaka mellanslag; börjar och slutar med bokstav eller siffra
+///   articleNumber valfritt (null om AI:n inte hittar det), högst 64 tecken. Tillåtet:
+///                 bokstäver i alla skriftsystem (t.ex. å, ü, ж), siffror, mellanslag och
+///                 skiljetecken . , _ / : # + ( ) samt bindestreck och tankstreck. Börjar med
+///                 bokstav eller siffra och slutar med bokstav, siffra eller ")". Styrtecken
+///                 (t.ex. NUL) ger fel i stället för att tas bort; radbrytningar och tabbar
+///                 räknas som mellanslag, eftersom PDF-text ofta bryter mitt i ett värde.
 ///   description   valfritt, högst 2 000 tecken, får ha stycken
 ///
 /// Med dokumentets text som <c>sourceText</c> kontrolleras även att leverantör, produktnamn
@@ -56,7 +60,11 @@ public sealed record ProductValidationResult(ProductData Product, IReadOnlyList<
 /// </summary>
 public static partial class ProductDataValidator
 {
-    [GeneratedRegex("^[A-Za-z0-9](?:[A-Za-z0-9 ._/-]*[A-Za-z0-9])?$", RegexOptions.CultureInvariant)]
+    // Vitlista: \p{L} bokstäver, \p{M} kombinerande tecken (t.ex. accenter), \p{Nd} siffror,
+    // \p{Pd} bindestreck/tankstreck (–, ‐ …) – allt annat avvisas, t.ex. < > " ' ; { } @ * och emoji.
+    [GeneratedRegex(
+        @"^[\p{L}\p{Nd}](?:[\p{L}\p{M}\p{Nd}\p{Pd} ._,/:#+()]*[\p{L}\p{M}\p{Nd})])?$",
+        RegexOptions.CultureInvariant)]
     private static partial Regex ArticleNumberPattern();
 
     public static ProductValidationResult Validate(ProductData input, string? sourceText = null)
@@ -75,14 +83,16 @@ public static partial class ProductDataValidator
             ProductDataLimits.MaxSupplierNameChars);
         CheckText(issues, ProductFields.ProductName, product.ProductName, required: true,
             ProductDataLimits.MaxProductNameChars);
-        CheckText(issues, ProductFields.ArticleNumber, product.ArticleNumber, required: true,
+        CheckText(issues, ProductFields.ArticleNumber, product.ArticleNumber, required: false,
             ProductDataLimits.MaxArticleNumberChars);
         CheckText(issues, ProductFields.Description, product.Description, required: false,
             ProductDataLimits.MaxDescriptionChars);
 
-        if (product.ArticleNumber is { } articleNumber
-            && !HasIssue(issues, ProductFields.ArticleNumber)
-            && !ArticleNumberPattern().IsMatch(articleNumber))
+        // Styrtecken kontrolleras i det OSTÄDADE värdet – städningen skulle annars ta bort dem.
+        var articleNumberHasControlChars = input.ArticleNumber?.Any(IsNonWhitespaceControl) == true;
+        if (!HasIssue(issues, ProductFields.ArticleNumber)
+            && (articleNumberHasControlChars
+                || (product.ArticleNumber is { } articleNumber && !ArticleNumberPattern().IsMatch(articleNumber))))
         {
             issues.Add(new(ProductFields.ArticleNumber, ProductIssueCode.InvalidFormat));
         }
@@ -121,6 +131,8 @@ public static partial class ProductDataValidator
         if (!source.Contains(ForComparison(value), StringComparison.OrdinalIgnoreCase))
             issues.Add(new(field, ProductIssueCode.NotFoundInSource));
     }
+
+    private static bool IsNonWhitespaceControl(char c) => char.IsControl(c) && !char.IsWhiteSpace(c);
 
     private static bool HasIssue(List<ProductFieldIssue> issues, string field) =>
         issues.Exists(issue => issue.Field == field);
