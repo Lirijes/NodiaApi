@@ -1,0 +1,99 @@
+# Dependabot auto-merge – patch- och minor-uppdateringar mergas automatiskt när CI är grön.
+#
+# - Patch/minor: auto-merge (squash) slås på. GitHub mergar först när alla
+#   obligatoriska kontroller i rulesetet för main är gröna, precis som för andra PR:er.
+# - Major: inget händer. PR:en ligger kvar för granskning och mergas manuellt.
+# - Pushar någon annan än Dependabot till en Dependabot-branch stängs auto-merge av,
+#   så att bara Dependabots egna ändringar kan mergas automatiskt.
+#
+# Säkerhet:
+# - Körs på pull_request (inte pull_request_target). Dependabot-PR:er kommer alltid
+#   från en branch i detta repo; PR:er från forkar får en läs-token och hoppas över.
+# - Jobben kontrollerar både PR:ens författare och vem som startade körningen,
+#   enligt GitHubs rekommendation för Dependabot-automatisering.
+# - Ingen kod från PR:en checkas ut eller körs. Endast metadata läses.
+# - fetch-metadata är låst till en commit-SHA.
+#
+# Begränsning: mergen görs med GITHUB_TOKEN, så workflows som triggas av push till
+# main (CI på main, ev. Lovable-synk) startar inte för just dessa mergar. CI har
+# redan körts och passerat på PR:en innan mergen.
+name: Dependabot auto-merge
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  enable:
+    name: Enable auto-merge for patch/minor
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # krävs för att GitHub ska kunna utföra mergen
+      pull-requests: write # slå på auto-merge
+
+    steps:
+      - name: Read Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ github.token }}
+
+      - name: Enable auto-merge (squash)
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-patch' ||
+          steps.meta.outputs.update-type == 'version-update:semver-minor'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPS: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          gh pr merge --auto --squash "$PR_URL"
+          echo "Auto-merge aktiverat ($UPDATE_TYPE): $DEPS" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Major update – leave for review
+        if: >-
+          steps.meta.outputs.update-type != 'version-update:semver-patch' &&
+          steps.meta.outputs.update-type != 'version-update:semver-minor'
+        env:
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPS: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          echo "::notice::$DEPS ($UPDATE_TYPE) kräver granskning – auto-merge slås inte på."
+          echo "Kräver granskning ($UPDATE_TYPE): $DEPS" >> "$GITHUB_STEP_SUMMARY"
+
+  disable-on-foreign-push:
+    name: Disable auto-merge after non-Dependabot push
+    if: >-
+      github.event.action == 'synchronize' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Disable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          gh pr merge --disable-auto "$PR_URL" \
+            && echo "::notice::$ACTOR pushade till en Dependabot-branch – auto-merge avstängt. Merga manuellt efter granskning." \
+            || echo "Auto-merge var inte aktivt."

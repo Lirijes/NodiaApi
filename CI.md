@@ -18,8 +18,8 @@ Inga manuella steg behövs:
 Direkt push, force push och radering av `main` blockeras av rulesetet
 `main-protection`. Inga undantag finns – inte för admin, inte för appen.
 
-**Undantag:** en PR som ändrar `.github/workflows/**` kan inte mergas av appen
-(se nedan). Merga den manuellt med *Squash and merge* när CI är grön.
+**Dependabot-PR:er:** patch- och minor-uppdateringar får auto-merge och mergas när
+CI är grön. Major-uppdateringar ligger kvar för granskning och mergas manuellt.
 
 ## Workflows
 
@@ -27,9 +27,36 @@ Direkt push, force push och radering av `main` blockeras av rulesetet
 |---|---|---|---|
 | `ci.yml` | PR mot `main`, push till `main` | restore, build, `dotnet test` (integrationstester med Testcontainers/PostgreSQL, inklusive säkerhetstesterna) | `contents: read` |
 | `auto-pr.yml` | push till `feature/**` | skapar PR om ingen finns och branchen har ändringar; slår på auto-merge (squash) | app-token: contents write, pull requests write |
+| `dependabot-auto-merge.yml` | PR mot `main` från Dependabot | slår på auto-merge för patch/minor; major lämnas för granskning; stänger av auto-merge om någon annan pushar till branchen | `GITHUB_TOKEN`: contents write, pull-requests write |
 
 Inga workflows använder `pull_request_target`. GitHub blockerar det eventet som
 standard i publika repon, och flödet behöver det inte.
+
+## Dependabot
+
+Dependabot öppnar PR:er för sårbara paket (security updates).
+`dependabot-auto-merge.yml` avgör vad som händer med dem:
+
+| Uppdatering | Vad händer |
+|---|---|
+| patch, minor | auto-merge (squash) slås på – mergas när CI är grön |
+| major | inget – granska och merga manuellt (ofta krävs kodändringar) |
+
+Skydd:
+
+- Auto-merge slås bara på när både PR:ens författare och den som startade körningen
+  är `dependabot[bot]`. Pushar någon annan till en Dependabot-branch stängs
+  auto-merge av, och PR:en måste mergas manuellt.
+- CI är fortfarande den obligatoriska kontrollen; en röd Dependabot-PR mergas aldrig.
+- `dependabot/fetch-metadata` är låst till en commit-SHA.
+
+Begränsning: Dependabot-mergar görs med `GITHUB_TOKEN`, så workflows som triggas
+av push till `main` (t.ex. CI på `main`) startar inte för just dessa mergar. CI
+har redan passerat på PR:en.
+
+Kräver en uppdatering att projektets egen konfiguration ändras (t.ex. en låst
+version i `overrides`) blir CI röd. Gör då ändringen i en egen `feature/`-PR och
+stäng Dependabots PR.
 
 ## Obligatoriska kontroller (status checks)
 
@@ -76,8 +103,8 @@ PR:erna och auto-merge skulle aldrig slutföras.
 | Metadata | Read-only | obligatorisk |
 
 Appen får **inte** ha *Workflows*, *Administration* eller bypass i något ruleset.
-Konsekvens: en PR som ändrar `.github/workflows/**` kan inte mergas av appen –
-auto-merge avbryts och du mergar den manuellt när CI är grön.
+Den kan ändå squash-merga PR:er som ändrar `.github/workflows/**` (verifierat), men
+kan inte själv pusha sådana ändringar (se Lovable-synken i frontendens `CI.md`).
 
 Varje workflow begränsar dessutom sin token till det steget behöver.
 
@@ -155,4 +182,3 @@ gh api repos/Lirijes/NodiaApi/rulesets --method POST --input .github/rulesets/ma
 - Auto-merge reagerar på att en kontroll blir klar. Var CI redan grön innan
   auto-merge slogs på (eller innan rulesetet ändrades) händer ingenting – merga då
   manuellt eller pusha igen.
-- PR:er som ändrar `.github/workflows/**` mergas manuellt (appen saknar *Workflows*).
