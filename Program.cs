@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using NodiaApi.Data;
+using NodiaApi.Extraction;
 using NodiaApi.Storage;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -76,6 +77,10 @@ builder.Services.AddHttpClient<IDocumentStorage, SupabaseDocumentStorage>(Supaba
     // Standardloggningen skriver ut request-URI:er (= interna lagringsvägar). Stäng av den helt
     // för den här klienten; fel rapporteras i stället som DocumentStorageException.
     .RemoveAllLoggers();
+
+// --- Textutvinning ur PDF ---
+// Tillståndslös och trådsäker, därför en enda instans för hela appen.
+builder.Services.AddSingleton<IPdfTextExtractor, PdfPigTextExtractor>();
 
 // --- Controllers + Swagger ---
 builder.Services.AddControllers()
