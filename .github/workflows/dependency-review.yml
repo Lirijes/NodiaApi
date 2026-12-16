@@ -1,0 +1,36 @@
+# Dependency review – stoppar PR:er som LÄGGER TILL ett sårbart beroende.
+#
+# Jämför beroendena på PR-branchen med main via GitHubs beroendegraf och blir röd
+# om PR:en inför ett paket med en känd sårbarhet av allvarlighetsgrad high eller
+# critical. Till skillnad från audit-steget i CI påverkas den inte av larm på
+# beroenden som redan fanns på main – den bedömer bara det PR:en själv ändrar.
+#
+# Jobbnamnet ("Dependency review") är en obligatorisk status check i rulesetet för
+# main – byt inte namn utan att uppdatera rulesetet.
+#
+# Säkerhet: körs på pull_request med enbart läsrättighet. Ingen kod från PR:en
+# checkas ut eller körs. Actionen är låst till en commit-SHA.
+name: Dependency review
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
