@@ -25,7 +25,8 @@ CI är grön. Major-uppdateringar ligger kvar för granskning och mergas manuell
 
 | Fil | Händelse | Gör | Rättigheter |
 |---|---|---|---|
-| `ci.yml` | PR mot `main`, push till `main` | restore, build, `dotnet test` (integrationstester med Testcontainers/PostgreSQL, inklusive säkerhetstesterna) | `contents: read` |
+| `ci.yml` | PR mot `main`, push till `main` | restore, beroendegranskning (high/critical), build, `dotnet test` (integrationstester med Testcontainers/PostgreSQL, inklusive säkerhetstesterna) | `contents: read` |
+| `dependency-review.yml` | PR mot `main` | stoppar PR:er som lägger till sårbara beroenden (high/critical) | `contents: read` |
 | `auto-pr.yml` | push till `feature/**` | skapar PR om ingen finns och branchen har ändringar; slår på auto-merge (squash) | app-token: contents write, pull requests write |
 | `dependabot-auto-merge.yml` | PR mot `main` från Dependabot | slår på auto-merge för patch/minor; major lämnas för granskning; stänger av auto-merge om någon annan pushar till branchen | `GITHUB_TOKEN`: contents write, pull-requests write |
 
@@ -63,9 +64,10 @@ stäng Dependabots PR.
 | Check | Workflow |
 |---|---|
 | `Restore, build & test` | `ci.yml` |
+| `Dependency review` | `dependency-review.yml` |
 
-Kontrollen är låst till GitHub Actions (`integration_id` 15368), så ingen kan sätta
-en grön status manuellt via API:t. Byter du namn på jobbet måste rulesetet uppdateras.
+Kontrollerna är låsta till GitHub Actions (`integration_id` 15368), så ingen kan sätta
+en grön status manuellt via API:t. Byter du namn på ett jobb måste rulesetet uppdateras.
 Branchen behöver inte vara uppdaterad mot `main` före merge
 (`strict_required_status_checks_policy: false`), så flera öppna PR:er kräver ingen
 *Update branch*.
@@ -79,10 +81,25 @@ PR:er granskas inte manuellt. Skyddet är att säkerhetstesterna måste passera:
 - `DatabaseSecurityTests`: RLS på alla tabeller, inga grants till `anon`/`authenticated`
 - autentisering, filvalidering och storage
 
-Kompletterande skydd i repot (kräver inget per PR):
+### Tredjepartsberoenden (SCA)
+
+Tre lager, med olika uppgifter:
+
+| Lager | Fångar | Blockerar merge |
+|---|---|---|
+| Audit-steg i `ci.yml` | känd sårbarhet (high/critical) i produktionsberoenden, även transitiva – backend: NuGetAudit (`NU1903`/`NU1904`), frontend: `npm audit --omit=dev --audit-level=high` | ja |
+| `dependency-review.yml` | PR:er som **lägger till** ett beroende med känd sårbarhet (high/critical) | ja |
+| Dependabot alerts och security updates | sårbarheter i befintliga beroenden; öppnar PR:er med fix | nej (patch/minor auto-mergas) |
+
+Audit-steget kan göra en orelaterad PR röd när ett nytt larm publiceras. Det är
+avsiktligt: kod med kända allvarliga sårbarheter ska inte mergas. Åtgärda beroendet
+(ofta finns redan en Dependabot-PR) i stället för att stänga av steget. Saknar
+Dependabot en fix för ett transitivt beroende: lyft det som direkt beroende med en
+kommentar om varför (se `Microsoft.Bcl.Cryptography` i `NodiaApi.csproj`).
+
+### Övriga skydd i repot (kräver inget per PR)
 
 - **Secret scanning med push protection** stoppar pushar som innehåller nycklar.
-- **Dependabot alerts och security updates** varnar för och åtgärdar sårbara paket.
 
 Avvägning: en PR kan i princip försvaga sina egna tester eller `ci.yml`. Det syns
 i diffen men stoppas inte automatiskt. Får fler personer skrivrätt, eller tas

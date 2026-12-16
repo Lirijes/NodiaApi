@@ -42,6 +42,17 @@ jobs:
       - name: Restore
         run: dotnet restore NodiaApi.slnx
 
+      # SCA: stoppar bygget om API:ts beroenden (även transitiva) har en känd sårbarhet
+      # med allvarlighetsgrad high (NU1903) eller critical (NU1904). Lägre nivåer syns
+      # som varningar. Bara produktionsprojektet granskas – testprojektets beroenden
+      # körs aldrig i produktion. Ett nytt larm kan göra en orelaterad PR röd; åtgärda
+      # då beroendet (Dependabot skapar ofta en PR) i stället för att stänga av steget.
+      - name: Audit dependencies (high/critical)
+        run: >-
+          dotnet restore NodiaApi.csproj --force
+          -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=high
+          -warnaserror:NU1903,NU1904
+
       - name: Build
         run: dotnet build NodiaApi.slnx --no-restore --configuration Release
 

@@ -10,6 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Säkerhetsfix: lyfter det transitiva beroendet från Microsoft.IdentityModel.Tokens
+         (JWT-valideringen) till en patchad version (GHSA-jhxf-6qff-p2jg, DoS, <= 10.0.15).
+         Kan tas bort när IdentityModel själv kräver en patchad version. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <!-- Explicit EF Core-version (samma som Design och dotnet-ef) så att API och
          testprojekt alltid använder samma EF-assemblies. -->
