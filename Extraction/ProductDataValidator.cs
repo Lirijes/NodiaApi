@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace NodiaApi.Extraction;
@@ -27,6 +28,8 @@ public enum ProductIssueCode
 public sealed record ProductFieldIssue(string Field, ProductIssueCode Code)
 {
     /// <summary>Fel blockerar godkännande; en varning ska bara synas för granskaren.</summary>
+    /// <remarks>Beräknas från <see cref="Code"/> och sparas därför inte i JSON (t.ex. i databasens ai_issues).</remarks>
+    [JsonIgnore]
     public bool BlocksApproval => Code != ProductIssueCode.NotFoundInSource;
 }
 

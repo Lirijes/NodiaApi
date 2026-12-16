@@ -89,6 +89,163 @@ namespace NodiaApi.Migrations
                         });
                 });
 
+            modelBuilder.Entity("NodiaApi.Models.DocumentExtraction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<string>("AiIssues")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("ai_issues");
+
+                    b.Property<string>("AiModel")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("ai_model");
+
+                    b.Property<string>("AiProvider")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("ai_provider");
+
+                    b.Property<string>("AiResult")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("ai_result");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("ErrorCode")
+                        .HasColumnType("text")
+                        .HasColumnName("error_code");
+
+                    b.Property<int?>("InputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<Guid>("KnowledgeBaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("knowledge_base_id");
+
+                    b.Property<int?>("OutputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<int?>("PageCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("page_count");
+
+                    b.Property<int?>("PromptVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("prompt_version");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<string>("ReviewedData")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reviewed_data");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<int?>("TextCharCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("text_char_count");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_extractions");
+
+                    b.HasIndex("DocumentId", "KnowledgeBaseId", "CompanyId")
+                        .HasDatabaseName("ix_document_extractions_document_id_knowledge_base_id_company_id");
+
+                    b.HasIndex(new[] { "DocumentId" }, "ux_document_extractions_document_id_approved")
+                        .IsUnique()
+                        .HasFilter("status = 'approved'");
+
+                    b.HasIndex(new[] { "DocumentId" }, "ux_document_extractions_document_id_processing")
+                        .IsUnique()
+                        .HasFilter("status = 'processing'");
+
+                    b.ToTable("document_extractions", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_extractions_ai_issues_with_ai_result", "(ai_result is null) = (ai_issues is null)");
+
+                            t.HasCheckConstraint("ck_document_extractions_ai_provider_and_model", "(ai_provider is null) = (ai_model is null)\nand (ai_provider is null or btrim(ai_provider) <> '')\nand (ai_model is null or btrim(ai_model) <> '')");
+
+                            t.HasCheckConstraint("ck_document_extractions_ai_result_iff_succeeded", "(status in ('needs_review', 'approved')) = (ai_result is not null)");
+
+                            t.HasCheckConstraint("ck_document_extractions_approved_at_iff_approved", "(status = 'approved') = (approved_at is not null)");
+
+                            t.HasCheckConstraint("ck_document_extractions_approved_requires_reviewed_data", "status <> 'approved' or reviewed_data is not null");
+
+                            t.HasCheckConstraint("ck_document_extractions_completed_at_iff_done", "(status = 'processing') = (completed_at is null)");
+
+                            t.HasCheckConstraint("ck_document_extractions_counts_not_negative", "page_count >= 0 and text_char_count >= 0 and input_tokens >= 0 and output_tokens >= 0");
+
+                            t.HasCheckConstraint("ck_document_extractions_error_code", "error_code is null or error_code in ('pdf_empty', 'pdf_no_text_layer', 'pdf_corrupt', 'pdf_encrypted', 'pdf_too_large', 'pdf_too_many_pages', 'pdf_too_much_text', 'ai_unavailable', 'ai_refused', 'ai_invalid_output', 'interrupted')");
+
+                            t.HasCheckConstraint("ck_document_extractions_error_code_iff_failed", "(status = 'failed') = (error_code is not null)");
+
+                            t.HasCheckConstraint("ck_document_extractions_json_types", "(ai_result is null or jsonb_typeof(ai_result) = 'object')\nand (reviewed_data is null or jsonb_typeof(reviewed_data) = 'object')\nand (ai_issues is null or jsonb_typeof(ai_issues) = 'array')");
+
+                            t.HasCheckConstraint("ck_document_extractions_reviewed_data_only_when_succeeded", "reviewed_data is null or status in ('needs_review', 'approved')");
+
+                            t.HasCheckConstraint("ck_document_extractions_reviewed_data_with_reviewed_at", "(reviewed_data is null) = (reviewed_at is null)");
+
+                            t.HasCheckConstraint("ck_document_extractions_schema_version_positive", "schema_version > 0");
+
+                            t.HasCheckConstraint("ck_document_extractions_status", "status in ('processing', 'needs_review', 'approved', 'failed')");
+                        });
+                });
+
             modelBuilder.Entity("NodiaApi.Models.KnowledgeBase", b =>
                 {
                     b.Property<Guid>("Id")
@@ -193,6 +350,9 @@ namespace NodiaApi.Migrations
                     b.HasKey("Id")
                         .HasName("pk_knowledge_documents");
 
+                    b.HasAlternateKey("Id", "KnowledgeBaseId", "CompanyId")
+                        .HasName("ak_knowledge_documents_id_knowledge_base_id_company_id");
+
                     b.HasIndex("StoragePath")
                         .IsUnique()
                         .HasDatabaseName("ux_knowledge_documents_storage_path");
@@ -222,6 +382,19 @@ namespace NodiaApi.Migrations
                         .HasConstraintName("fk_company_memberships_companies_company_id");
 
                     b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("NodiaApi.Models.DocumentExtraction", b =>
+                {
+                    b.HasOne("NodiaApi.Models.KnowledgeDocument", "Document")
+                        .WithMany()
+                        .HasForeignKey("DocumentId", "KnowledgeBaseId", "CompanyId")
+                        .HasPrincipalKey("Id", "KnowledgeBaseId", "CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_extractions_knowledge_documents");
+
+                    b.Navigation("Document");
                 });
 
             modelBuilder.Entity("NodiaApi.Models.KnowledgeBase", b =>

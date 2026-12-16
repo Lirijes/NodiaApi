@@ -15,7 +15,8 @@ public class DatabaseSecurityTests(NodiaApiFactory factory)
 {
     private static readonly string[] Tables =
     [
-        "companies", "company_memberships", "knowledge_bases", "knowledge_documents", "__EFMigrationsHistory",
+        "companies", "company_memberships", "knowledge_bases", "knowledge_documents", "document_extractions",
+        "__EFMigrationsHistory",
     ];
 
     [Fact]
